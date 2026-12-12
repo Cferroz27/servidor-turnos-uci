@@ -25,6 +25,8 @@ PARAMETROS = [
     ("festivos", "2026-12-08,2026-12-25,2027-01-01,2027-01-11,2027-03-22,2027-03-25,2027-03-26",
      "Festivos en los que no se programa cirugía electiva"),
     ("fecha_hoy", "", "Fecha de referencia para el curso (AAAA-MM-DD). Vacía = la fecha real de Colombia"),
+    ("dias_programables", "1,2,3,4,5", "Días de la semana en que se programa cirugía (1=lunes … 7=domingo). R8"),
+    ("programar_festivos", "no", "si = se puede programar cirugía en festivos; no = los festivos no son programables. R8"),
 ]
 
 SALAS = [  # id, descripción, solo_p1, inicio, fin

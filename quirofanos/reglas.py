@@ -9,7 +9,8 @@ Reglas:
   R5 Máximo 2 casos con UCI por día. Ningún cirujano en dos salas a la vez, y solo en sus días y horas disponibles.
   R6 Duración estimada + 30 minutos de rotación. La última cirugía inicia a más tardar a las 17:00.
   R7 Todo insumo vencido, no estéril o faltante bloquea la cirugía hasta que se resuelva.
-  R8 No se usan más salas a la vez que anestesiólogos disponibles (5). No se programa en fines de semana ni festivos.
+  R8 No se usan más salas a la vez que anestesiólogos disponibles (5). Solo se programa en los días de la semana de
+     'dias_programables' (por defecto lunes a viernes) y no en festivos, salvo 'programar_festivos' = si.
 """
 import datetime as dt
 from collections import defaultdict
@@ -31,6 +32,34 @@ def _f(x):
     return x if isinstance(x, dt.date) else dt.date.fromisoformat(str(x))
 
 
+DIAS_POR_DEFECTO = frozenset({1, 2, 3, 4, 5})
+NOMBRE_DIA = {1: "lunes", 2: "martes", 3: "miércoles", 4: "jueves", 5: "viernes", 6: "sábado", 7: "domingo"}
+
+
+def config_agenda(P):
+    """Días de la semana programables (isoweekday 1=lunes … 7=domingo) y si se permite programar en festivos.
+    Se leen de la tabla parametros; si no existen, se conserva la regla original (lunes a viernes, sin festivos)."""
+    crudo = str(P.get("dias_programables") or "").replace(" ", "")
+    dias = {int(x) for x in crudo.split(",") if x.isdigit() and 1 <= int(x) <= 7} or set(DIAS_POR_DEFECTO)
+    festivos_ok = str(P.get("programar_festivos") or "no").strip().lower() in ("si", "sí", "s", "1", "true")
+    return dias, festivos_ok
+
+
+def es_dia_programable(fecha, P, festivos=None):
+    fecha = _f(fecha)
+    dias, festivos_ok = config_agenda(P)
+    if festivos is None:
+        festivos = {x for x in str(P.get("festivos") or "").split(",") if x}
+    if fecha.isoweekday() not in dias:
+        return False
+    return festivos_ok or fecha.isoformat() not in festivos
+
+
+def texto_dias(P):
+    dias, festivos_ok = config_agenda(P)
+    return ", ".join(NOMBRE_DIA[d] for d in sorted(dias)) + ("" if festivos_ok else "; sin festivos")
+
+
 def validar(ctx, asignaciones):
     """ctx: contexto de Servicio.contexto(). asignaciones: [{sq, fecha, sala, hora_inicio}].
     Devuelve {"errores": [...], "avisos": [...], "por_caso": {sq: {"errores": [], "avisos": []}}, "asignaciones": [...normalizadas]}"""
@@ -40,7 +69,7 @@ def validar(ctx, asignaciones):
     q6_fin = a_min(P["q6_hora_fin"])
     max_uci = int(P["max_uci_dia"])
     anest = int(P["anestesiologos_dia"])
-    festivos = set(x for x in P["festivos"].split(",") if x)
+    festivos = set(x for x in str(P.get("festivos") or "").split(",") if x)
     por_caso = defaultdict(lambda: {"errores": [], "avisos": []})
     errores, avisos = [], []
 
@@ -87,8 +116,8 @@ def validar(ctx, asignaciones):
             err(sq, "Etapa 1", "La solicitud aún no ha sido validada por el área administrativa.")
         elif c["solicitud_validada"] is False:
             err(sq, "Etapa 1", "La solicitud fue rechazada por el área administrativa.")
-        if fecha.weekday() >= 5 or fecha.isoformat() in festivos:
-            err(sq, "R8", f"{fecha.isoformat()} no es día hábil (fin de semana o festivo).")
+        if not es_dia_programable(fecha, P, festivos):
+            err(sq, "R8", f"{fecha.isoformat()} no es un día programable (días permitidos: {texto_dias(P)}).")
         # R3 autorización
         aut = c["autorizacion"]
         vigente = aut and aut["estado"] == "APROBADA" and (not aut.get("vigente_hasta") or _f(aut["vigente_hasta"]) >= fecha)

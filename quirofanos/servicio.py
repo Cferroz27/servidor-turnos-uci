@@ -96,8 +96,10 @@ def lunes(fecha):
     return fecha - dt.timedelta(days=fecha.weekday())
 
 
-def dias_habiles(semana, fest):
-    return [semana + dt.timedelta(days=i) for i in range(5) if (semana + dt.timedelta(days=i)).isoformat() not in fest]
+def dias_habiles(semana, fest, P=None):
+    """Días de la semana en los que se puede programar cirugía (R8). Sin parámetros: lunes a viernes sin festivos."""
+    P = P or {}
+    return [d for d in (semana + dt.timedelta(days=i) for i in range(7)) if reglas.es_dia_programable(d, P, fest)]
 
 
 def sumar_habiles(fecha, n, fest):
@@ -528,7 +530,7 @@ def tablero(conn, rol, semana=None, cirujano=None):
                 "hay_aprobada": bool(aprob), "version_aprobada": aprob["version"] if aprob else None}
     salida = {
         "generado": dt.datetime.now(ZoneInfo("America/Bogota")).isoformat(timespec="seconds"), "rol": rol, "hoy": H.isoformat(),
-        "semana": sem.isoformat(), "dias_semana": [d.isoformat() for d in dias_habiles(sem, fest)],
+        "semana": sem.isoformat(), "dias_semana": [d.isoformat() for d in dias_habiles(sem, fest, P)],
         "parametros": {k: v for k, v in P.items()}, "salas": list(ctx["salas"].values()), "equipos": ctx["equipos"],
         "cirujanos": list(ctx["cirujanos"].values()), "novedades": ctx["novedades"],
         "casos": sorted(casos, key=lambda x: ({"P1": 0, "P2": 1, "P3": 2}[x["prioridad"]], -x["dias_espera"])),
@@ -561,11 +563,11 @@ def _guardar(conn, rol, semana, asignaciones, creada_por, observaciones=""):
     ctx = contexto(conn)
     sem = lunes(semana)
     fest = festivos(conn)
-    dias = {d.isoformat() for d in dias_habiles(sem, fest)}
+    dias = {d.isoformat() for d in dias_habiles(sem, fest, ctx["parametros"])}
     fuera = [a for a in asignaciones if str(a.get("fecha"))[:10] not in dias]
     v = reglas.validar(ctx, asignaciones)
     for a in fuera:
-        v["errores"].append({"sq": a.get("sq"), "regla": "Datos", "detalle": f"La fecha {a.get('fecha')} no es un día hábil de la semana del {sem.isoformat()}."})
+        v["errores"].append({"sq": a.get("sq"), "regla": "Datos", "detalle": f"La fecha {a.get('fecha')} no es un día programable de la semana del {sem.isoformat()} (días permitidos: {reglas.texto_dias(ctx['parametros'])})."})
         v["cumple"] = False
     aviso_txt = revisar_texto(conn, rol, "programaciones.observaciones", observaciones)
     with conn.cursor() as cur:
@@ -611,7 +613,7 @@ def datos_para_programar(conn, semana):
                        "insumo_faltante": any(i["estado"] == "FALTANTE" for i in c["insumos"]),
                        "preparacion_pendiente": [k for k, v in c["preparacion"].items() if v == "PENDIENTE"],
                        "programado": s})
-    return {"semana": sem.isoformat(), "dias_habiles": [d.isoformat() for d in dias_habiles(sem, fest)], "hoy": ctx["hoy"].isoformat(),
+    return {"semana": sem.isoformat(), "dias_habiles": [d.isoformat() for d in dias_habiles(sem, fest, ctx["parametros"])], "hoy": ctx["hoy"].isoformat(),
             "reglas": reglas.__doc__, "parametros": ctx["parametros"], "salas": list(ctx["salas"].values()), "equipos": ctx["equipos"],
             "cirujanos": list(ctx["cirujanos"].values()), "novedades": ctx["novedades"], "candidatos": cand,
             "programacion_aprobada": {"version": aprob["version"], "asignaciones": _asig(conn, aprob["id"])} if aprob else None,
@@ -628,7 +630,7 @@ def proponer_programacion(conn, semana, creada_por, rol="ASISTENCIAL"):
                                           WHERE p.estado = 'APROBADA' AND p.semana <> %s AND pc.fecha >= %s""", (sem, ctx["hoy"]))}
     for sq in otros:
         ctx["casos"].pop(sq, None)
-    plan, omitidos = reglas.proponer(ctx, dias_habiles(sem, festivos(conn)), fijas)
+    plan, omitidos = reglas.proponer(ctx, dias_habiles(sem, festivos(conn), ctx["parametros"]), fijas)
     out = _guardar(conn, rol, sem, plan, creada_por, "Propuesta automática por prioridad y días de espera")
     out["omitidos"] = omitidos
     return out
@@ -1359,6 +1361,24 @@ def fijar_fecha_del_curso(conn, fecha, quien):
     auditar(conn, "TI", "fijar_fecha", quien, None, {"fecha_hoy": fecha})
     conn.commit()
     return {"fecha_hoy": fecha or "fecha real de Colombia"}
+
+
+def configurar_dias_de_agenda(conn, dias, programar_festivos, quien):
+    """R8: días de la semana en que se puede programar (1=lunes … 7=domingo) y si se programa en festivos."""
+    lista = sorted({int(x) for x in str(dias).replace(" ", "").split(",") if x})
+    if not lista or any(d < 1 or d > 7 for d in lista):
+        raise ValueError("Indique los días como números separados por comas: 1=lunes … 7=domingo (por ejemplo '1,2,3,4,5,6').")
+    valores = {"dias_programables": ",".join(map(str, lista)), "programar_festivos": "si" if programar_festivos else "no"}
+    descr = {"dias_programables": "Días de la semana en que se programa cirugía (1=lunes … 7=domingo). R8",
+             "programar_festivos": "si = se puede programar cirugía en festivos; no = los festivos no son programables. R8"}
+    with conn.cursor() as cur:
+        for k, v in valores.items():
+            cur.execute("""INSERT INTO parametros (clave, valor, descripcion) VALUES (%s, %s, %s)
+                           ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor""", (k, v, descr[k]))
+    auditar(conn, "TI", "configurar_dias_de_agenda", quien, None, valores)
+    conn.commit()
+    return valores | {"dias_texto": reglas.texto_dias(valores),
+                      "recuerde": "R5 sigue aplicando: cada cirujano solo opera en sus días (tabla cirujanos, columna dias)."}
 
 
 # ------------------------------------------------------------------ SALIDAS (todas las áreas) y catálogo de servicios

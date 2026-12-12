@@ -449,6 +449,13 @@ def construir(nuevo, conexion, a_json):
         """Fija la fecha de referencia del sistema (AAAA-MM-DD) para practicar un día concreto. Vacía = fecha real de Colombia."""
         return ejecutar(equipo, s.fijar_fecha_del_curso, fecha, quien)
 
+    @ti.tool(annotations=ESCRITURA)
+    def configurar_dias_de_agenda(equipo: int, dias: str, programar_festivos: bool, quien: str) -> str:
+        """Regla R8: días de la semana en que se puede programar cirugía, como números separados por comas
+        (1=lunes … 7=domingo; '1,2,3,4,5' es la regla original) y si se permite programar en festivos.
+        Queda en la auditoría. Los días de cada cirujano (R5) no cambian."""
+        return ejecutar(equipo, s.configurar_dias_de_agenda, dias, programar_festivos, quien)
+
     return {"qx-asistencial": (asis, "CLAVE_QX_ASISTENCIAL"), "qx-cirujano": (cir, "CLAVE_QX_CIRUJANO"),
             "qx-administrativo": (adm, "CLAVE_QX_ADMINISTRATIVO"), "qx-insumos": (ins, "CLAVE_QX_INSUMOS"),
             "qx-contable": (con, "CLAVE_QX_CONTABLE"), "qx-consulta": (cons, "CLAVE_QX_CONSULTA"), "qx-ti": (ti, "CLAVE_QX_TI")}
