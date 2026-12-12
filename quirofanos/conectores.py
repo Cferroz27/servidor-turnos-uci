@@ -450,11 +450,12 @@ def construir(nuevo, conexion, a_json):
         return ejecutar(equipo, s.fijar_fecha_del_curso, fecha, quien)
 
     @ti.tool(annotations=ESCRITURA)
-    def configurar_dias_de_agenda(equipo: int, dias: str, programar_festivos: bool, quien: str) -> str:
-        """Regla R8: días de la semana en que se puede programar cirugía, como números separados por comas
-        (1=lunes … 7=domingo; '1,2,3,4,5' es la regla original) y si se permite programar en festivos.
-        Queda en la auditoría. Los días de cada cirujano (R5) no cambian."""
-        return ejecutar(equipo, s.configurar_dias_de_agenda, dias, programar_festivos, quien)
+    def configurar_dias_de_agenda(equipo: int, dias: str, programar_festivos: bool, quien: str,
+                                  respetar_dias_cirujano: bool = False) -> str:
+        """Reglas R8 y R5: días de la semana en que se puede programar cirugía, como números separados por comas
+        (1=lunes … 7=domingo; '1,2,3,4,5,6,7' es el valor por defecto), si se permite programar en festivos, y si
+        cada cirujano solo opera en sus días de la tabla cirujanos. Queda en la auditoría."""
+        return ejecutar(equipo, s.configurar_dias_de_agenda, dias, programar_festivos, quien, respetar_dias_cirujano)
 
     return {"qx-asistencial": (asis, "CLAVE_QX_ASISTENCIAL"), "qx-cirujano": (cir, "CLAVE_QX_CIRUJANO"),
             "qx-administrativo": (adm, "CLAVE_QX_ADMINISTRATIVO"), "qx-insumos": (ins, "CLAVE_QX_INSUMOS"),

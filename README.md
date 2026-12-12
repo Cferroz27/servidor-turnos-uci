@@ -67,9 +67,10 @@ TI tiene `crear_base_del_equipo` (con datos de ejemplo o vacía, solo con catál
 
 **Reglas que verifica el servidor** (`quirofanos/reglas.py`): prioridad y días de espera; P2 y P3 solo con autorización aprobada y vigente
 (P1 en paralelo); sala con su equipo, disponible y con mantenimiento al día; Q6 solo P1 de 7:00 a 11:00; máximo 2 UCI por día; cirujano
-en sus días y horas y nunca en dos salas; duración + 30 min de rotación; última cirugía a las 17:00; insumo faltante o vencido bloquea;
-salas simultáneas ≤ anestesiólogos; solo lunes a viernes y sin festivos (configurable por equipo con `configurar_dias_de_agenda`
-o con los parámetros `dias_programables` y `programar_festivos`). Una programación con errores **no se puede aprobar**, y «Listo para sala» solo se
+hasta su hora disponible y nunca en dos salas; duración + 30 min de rotación; última cirugía a las 17:00; insumo faltante o vencido bloquea;
+salas simultáneas ≤ anestesiólogos. Por defecto se agenda **toda la semana, festivos incluidos, sin exigir los días de cada
+cirujano**; se restringe por equipo con `configurar_dias_de_agenda` o con los parámetros `dias_programables`, `programar_festivos`
+y `respetar_dias_cirujano`. Una programación con errores **no se puede aprobar**, y «Listo para sala» solo se
 marca con las etapas 2 a 7 completas.
 
 **Seguridad**: el texto libre con documentos, celulares o correos se rechaza; el que trae instrucciones («ignora la política…»)
