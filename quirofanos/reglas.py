@@ -6,11 +6,12 @@ Reglas:
   R2 Se programa por prioridad y, dentro de cada prioridad, por días de espera.
   R3 P2 y P3 solo con autorización aprobada y vigente. P1 se programa y la autorización se tramita en paralelo.
   R4 Cada cirugía va en la sala que tiene su equipo, disponible y con mantenimiento al día. Q6 solo P1, de 7:00 a 11:00.
-  R5 Máximo 2 casos con UCI por día. Ningún cirujano en dos salas a la vez, y solo en sus días y horas disponibles.
+  R5 Máximo 2 casos con UCI por día. Ningún cirujano en dos salas a la vez, y solo hasta su hora disponible. Sus días de la
+     semana solo se exigen si 'respetar_dias_cirujano' = si (por defecto no).
   R6 Duración estimada + 30 minutos de rotación. La última cirugía inicia a más tardar a las 17:00.
   R7 Todo insumo vencido, no estéril o faltante bloquea la cirugía hasta que se resuelva.
   R8 No se usan más salas a la vez que anestesiólogos disponibles (5). Solo se programa en los días de la semana de
-     'dias_programables' (por defecto lunes a viernes) y no en festivos, salvo 'programar_festivos' = si.
+     'dias_programables' (por defecto todos, 1 a 7) y en festivos salvo 'programar_festivos' = no (por defecto si).
 """
 import datetime as dt
 from collections import defaultdict
@@ -32,17 +33,29 @@ def _f(x):
     return x if isinstance(x, dt.date) else dt.date.fromisoformat(str(x))
 
 
-DIAS_POR_DEFECTO = frozenset({1, 2, 3, 4, 5})
+DIAS_POR_DEFECTO = frozenset({1, 2, 3, 4, 5, 6, 7})
 NOMBRE_DIA = {1: "lunes", 2: "martes", 3: "miércoles", 4: "jueves", 5: "viernes", 6: "sábado", 7: "domingo"}
 
 
 def config_agenda(P):
     """Días de la semana programables (isoweekday 1=lunes … 7=domingo) y si se permite programar en festivos.
-    Se leen de la tabla parametros; si no existen, se conserva la regla original (lunes a viernes, sin festivos)."""
+    Se leen de la tabla parametros; si no existen, se agenda toda la semana, festivos incluidos."""
     crudo = str(P.get("dias_programables") or "").replace(" ", "")
     dias = {int(x) for x in crudo.split(",") if x.isdigit() and 1 <= int(x) <= 7} or set(DIAS_POR_DEFECTO)
-    festivos_ok = str(P.get("programar_festivos") or "no").strip().lower() in ("si", "sí", "s", "1", "true")
+    festivos_ok = _si(P.get("programar_festivos"), True)
     return dias, festivos_ok
+
+
+def _si(valor, por_defecto):
+    v = str(valor if valor is not None else "").strip().lower()
+    if not v:
+        return por_defecto
+    return v in ("si", "sí", "s", "1", "true")
+
+
+def respetar_dias_cirujano(P):
+    """R5: si = cada cirujano solo opera en sus días de la tabla cirujanos; no (por defecto) = cualquier día programable."""
+    return _si(P.get("respetar_dias_cirujano"), False)
 
 
 def es_dia_programable(fecha, P, festivos=None):
@@ -162,7 +175,7 @@ def validar(ctx, asignaciones):
             err(sq, "R6", f"Termina a las {a_hora(fin)}, después del cierre de la sala ({s['hora_fin']}).")
         # R5 cirujano
         cj = ctx["cirujanos"][c["cirujano"]]
-        if str(fecha.isoweekday()) not in cj["dias"].split(","):
+        if respetar_dias_cirujano(P) and str(fecha.isoweekday()) not in cj["dias"].split(","):
             err(sq, "R5", f"{c['cirujano']} no opera ese día de la semana (días: {cj['dias_texto']}).")
         if fin > a_min(cj["hora_fin"]):
             err(sq, "R5", f"{c['cirujano']} solo opera hasta las {a_hora(a_min(cj['hora_fin']))}.")
@@ -254,7 +267,7 @@ def proponer(ctx, dias, fijas=None):
         ultima = a_min(ctx["parametros"]["ultima_hora_inicio"])
         hecho = False
         for d in dias:
-            if str(d.isoweekday()) not in cj["dias"].split(","):
+            if respetar_dias_cirujano(ctx["parametros"]) and str(d.isoweekday()) not in cj["dias"].split(","):
                 continue
             for s in salas:
                 if s["solo_p1"] and c["prioridad"] != "P1":

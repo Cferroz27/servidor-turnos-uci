@@ -97,7 +97,7 @@ def lunes(fecha):
 
 
 def dias_habiles(semana, fest, P=None):
-    """Días de la semana en los que se puede programar cirugía (R8). Sin parámetros: lunes a viernes sin festivos."""
+    """Días de la semana en los que se puede programar cirugía (R8). Sin parámetros: toda la semana, festivos incluidos."""
     P = P or {}
     return [d for d in (semana + dt.timedelta(days=i) for i in range(7)) if reglas.es_dia_programable(d, P, fest)]
 
@@ -1363,22 +1363,23 @@ def fijar_fecha_del_curso(conn, fecha, quien):
     return {"fecha_hoy": fecha or "fecha real de Colombia"}
 
 
-def configurar_dias_de_agenda(conn, dias, programar_festivos, quien):
+def configurar_dias_de_agenda(conn, dias, programar_festivos, quien, respetar_dias_cirujano=False):
     """R8: días de la semana en que se puede programar (1=lunes … 7=domingo) y si se programa en festivos."""
     lista = sorted({int(x) for x in str(dias).replace(" ", "").split(",") if x})
     if not lista or any(d < 1 or d > 7 for d in lista):
         raise ValueError("Indique los días como números separados por comas: 1=lunes … 7=domingo (por ejemplo '1,2,3,4,5,6').")
-    valores = {"dias_programables": ",".join(map(str, lista)), "programar_festivos": "si" if programar_festivos else "no"}
+    valores = {"dias_programables": ",".join(map(str, lista)), "programar_festivos": "si" if programar_festivos else "no",
+               "respetar_dias_cirujano": "si" if respetar_dias_cirujano else "no"}
     descr = {"dias_programables": "Días de la semana en que se programa cirugía (1=lunes … 7=domingo). R8",
-             "programar_festivos": "si = se puede programar cirugía en festivos; no = los festivos no son programables. R8"}
+             "programar_festivos": "si = se puede programar cirugía en festivos; no = los festivos no son programables. R8",
+             "respetar_dias_cirujano": "si = cada cirujano solo opera en sus días (tabla cirujanos); no = cualquier día programable. R5"}
     with conn.cursor() as cur:
         for k, v in valores.items():
             cur.execute("""INSERT INTO parametros (clave, valor, descripcion) VALUES (%s, %s, %s)
                            ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor""", (k, v, descr[k]))
     auditar(conn, "TI", "configurar_dias_de_agenda", quien, None, valores)
     conn.commit()
-    return valores | {"dias_texto": reglas.texto_dias(valores),
-                      "recuerde": "R5 sigue aplicando: cada cirujano solo opera en sus días (tabla cirujanos, columna dias)."}
+    return valores | {"dias_texto": reglas.texto_dias(valores)}
 
 
 # ------------------------------------------------------------------ SALIDAS (todas las áreas) y catálogo de servicios
